@@ -1,0 +1,28 @@
+apiVersion: v2
+name: nugget
+description: Nugget, an offline NuGet server for air-gapped networks, backed only by S3. Answers as api.nuget.org, so dotnet restore, Visual Studio, Rider and NuGetAudit work with the stock NuGet configuration.
+type: application
+# Chart version, bump it on every change. Pushing a new version to main
+# publishes it.
+version: 0.1.0
+# Nugget image tag used when image.tag is not set: the latest release of
+# github.com/linus-berg/nugget.
+appVersion: "0.0.1"
+# policy/v1 PodDisruptionBudgets.
+kubeVersion: ">=1.21.0-0"
+home: https://github.com/linus-berg/nugget
+icon: https://raw.githubusercontent.com/linus-berg/nugget/main/assets/logo.svg
+sources:
+  - https://github.com/linus-berg/nugget
+  - https://github.com/linus-berg/helm-charts
+maintainers:
+  - name: linus-berg
+    url: https://github.com/linus-berg
+keywords:
+  - nuget
+  - dotnet
+  - registry
+  - mirror
+  - air-gapped
+  - offline
+  - s3

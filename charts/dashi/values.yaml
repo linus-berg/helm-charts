@@ -1,0 +1,201 @@
+# Default values of the Dashi chart. README.md documents every key and
+# values.example.yaml is a complete example. For installing without internet
+# access, see docs/offline.md in the chart repository.
+
+global:
+  # Registry of every image of the chart, replacing image.registry: an
+  # internal mirror (registry.corp.example), or Bento under its own name with
+  # the registry as the first path component (bento.corp.example/ghcr.io).
+  imageRegistry: ""
+  # Secrets to pull images with, in addition to imagePullSecrets.
+  imagePullSecrets: []
+
+image:
+  registry: ghcr.io
+  repository: linus-berg/dashi/api
+  # Empty means the chart's appVersion.
+  tag: ""
+  # sha256:... pins the image to this digest; the tag is then only for show.
+  digest: ""
+  pullPolicy: IfNotPresent
+
+# Names of Secrets to pull the image with.
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+replicas: 1
+
+# Dashi's configuration file, dashi.yaml: either as YAML here, or as a
+# string to keep its comments (and the line numbers Dashi reports problems
+# with). Nothing in it may be secret: /api/catalog serves all of it. See
+# "Configuration file" in Dashi's README; validate it with
+#   docker run --rm -v "$PWD:/etc/dashi:ro" ghcr.io/linus-berg/dashi/api \
+#     --validate /etc/dashi/dashi.yaml --icons /etc/dashi
+# Unset: a portal with just a title, until you configure it. e.g.
+#   title: Developer services
+#   services:
+#     npm-registry:
+#       title: npm registry
+#       url: https://npm.corp.example
+#   ecosystems:
+#     npm:
+#       title: npm
+#       service: npm-registry
+#       domains: [registry.npmjs.org, registry.yarnpkg.com]
+#   ca:
+#     - name: corp-root-ca
+#       file: corp-root-ca.crt
+config: null
+
+# Further files next to dashi.yaml in /etc/dashi, by file name: CA
+# certificates the config's ca entries name (file: corp-root-ca.crt) and
+# icon files its icon keys name (icon: mirror.svg). Every certificate here
+# is also trusted by Dashi's own health checks. e.g.
+#   corp-root-ca.crt: |
+#     -----BEGIN CERTIFICATE-----
+#     ...
+#   mirror.svg: |
+#     <svg xmlns="http://www.w3.org/2000/svg" ...>
+files: {}
+# The same for binary files (PNG icons, ...), base64 encoded, e.g. from
+# --set-file or base64 -w0 logo.png.
+binaryFiles: {}
+
+# A ConfigMap you manage, mounted at /etc/dashi instead of the chart's: a
+# dashi.yaml key, and the CA and icon files it names, e.g. from
+#   kubectl create configmap dashi-config --from-file=/srv/dashi/
+# config, files and binaryFiles are then ignored.
+existingConfigMap: ""
+
+# Dashi reloads the config by itself when the ConfigMap changes (within
+# about a minute), without restarting, and keeps the last valid config when
+# a change has problems. true restarts the pods on every change of the
+# chart's ConfigMap instead, so a config with problems shows up as pods
+# that don't start.
+rolloutOnConfigChange: false
+
+# Any further Dashi settings, written as in appsettings.json. Each becomes
+# an environment variable (Dashi__Probe__IntervalSeconds, ...) and wins
+# over the chart's own keys. See "Server settings" in Dashi's README, e.g.
+#   Dashi:
+#     Probe:
+#       IntervalSeconds: 30
+#       TimeoutSeconds: 3
+#   Logging:
+#     Console:
+#       FormatterName: json
+settings: {}
+
+# HTTPS in Dashi itself, on container port 8443 (Service port
+# service.httpsPort), next to plain HTTP on 8080. Leave it off to terminate
+# TLS at an Ingress or a load balancer instead, the usual setup.
+tls:
+  enabled: false
+  # A kubernetes.io/tls Secret (tls.crt, tls.key), e.g. from cert-manager or
+  # kubectl create secret tls.
+  secretName: ""
+
+service:
+  # ClusterIP, NodePort or LoadBalancer.
+  type: ClusterIP
+  # Port of plain HTTP, forwarded to container port 8080.
+  port: 80
+  # Port of HTTPS when tls.enabled, forwarded to container port 8443.
+  httpsPort: 443
+  # Node ports of NodePort and LoadBalancer Services, picked by Kubernetes
+  # when unset, e.g. {http: 30080, https: 30443}.
+  nodePorts: {}
+  annotations: {}
+  # LoadBalancer only. Many providers want the IP in an annotation instead.
+  loadBalancerIP: ""
+  loadBalancerSourceRanges: []
+  loadBalancerClass: ""
+  # Cluster or Local, for NodePort and LoadBalancer Services.
+  externalTrafficPolicy: ""
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  # Dashi must be served at the root of its own host name.
+  # - host: dashi.corp.example
+  hosts: []
+  # - secretName: dashi-tls
+  #   hosts: [dashi.corp.example]
+  tls: []
+
+serviceAccount:
+  # Create a ServiceAccount. Otherwise the pods run as serviceAccount.name,
+  # or the namespace's default.
+  create: false
+  name: ""
+  annotations: {}
+# Dashi doesn't talk to the Kubernetes API.
+automountServiceAccountToken: false
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+
+# /tmp, an emptyDir, so the root filesystem can be read-only.
+tmp:
+  sizeLimit: ""
+  # Memory for a tmpfs.
+  medium: ""
+
+resources: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+topologySpreadConstraints: []
+priorityClassName: ""
+terminationGracePeriodSeconds: 30
+# hostAliases of the pods, e.g. for checking a service whose name isn't in
+# the cluster's DNS:
+#   - ip: 10.0.0.10
+#     hostnames: [npm.corp.example]
+hostAliases: []
+
+# Extra environment variables. Each has a name and either a value or a
+# valueFrom; they win over the chart's own.
+env: []
+envFrom: []
+extraVolumes: []
+extraVolumeMounts: []
+
+# Dashi answers GET /health/live (running; used by the startup and
+# liveness probes) and /health/ready (a valid config is loaded; readiness),
+# both on port 8080. A key livenessProbe, readinessProbe or
+# startupProbe here replaces the chart's probe of that kind; {} drops it.
+probes:
+  # false sets no probes.
+  enabled: true
+  # Timing of each probe: any probe field except the handler.
+  startup:
+    periodSeconds: 5
+    timeoutSeconds: 5
+    # Five minutes to start before the pod is restarted.
+    failureThreshold: 60
+  liveness:
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3
+  readiness:
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3
+
+# Spec of a PodDisruptionBudget (minAvailable or maxUnavailable), none when
+# empty, e.g. {maxUnavailable: 1}.
+podDisruptionBudget: {}

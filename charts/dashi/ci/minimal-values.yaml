@@ -1,0 +1,2 @@
+# The least a working install needs: values.yaml's config.
+replicas: 1

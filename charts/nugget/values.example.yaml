@@ -1,0 +1,59 @@
+# A complete example: Nugget as api.nuget.org
+# in a network without internet access, behind ingress-nginx, storing in a
+# MinIO whose certificate comes from an internal CA. Replace the corp.example
+# names with yours; README.md describes every key.
+#
+#   helm install nugget nugget-0.1.0.tgz -n mirrors -f my-values.yaml
+
+# The image from Bento (or another internal registry) under its own name, see
+# docs/offline.md. Leave it empty when ghcr.io itself resolves to Bento.
+global:
+  imageRegistry: bento.corp.example/ghcr.io
+
+replicas: 2
+
+# The API key and the S3 credentials from a Secret, rather than the values:
+#   kubectl create secret generic nugget-credentials -n mirrors \
+#     --from-literal=Nugget__ApiKeys__0="$(openssl rand -hex 24)" \
+#     --from-literal=Storage__AccessKey=nugget \
+#     --from-literal=Storage__SecretKey=...
+existingSecret: nugget-credentials
+
+storage:
+  endpoint: https://minio.corp.example:9000
+  bucket: nuget
+
+# The internal CA that signed MinIO's certificate.
+ca:
+  certificates: |
+    -----BEGIN CERTIFICATE-----
+    MIIBszCCAVmgAwIBAgIUWgnRAXbAeuNbD1bAEo8Cx0iLtuowCgYIKoZIzj0EAwIw
+    -----END CERTIFICATE-----
+
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    # Packages of up to 2 GiB (Nugget__MaxPackageBytes), vulnerability files.
+    nginx.ingress.kubernetes.io/proxy-body-size: "0"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "600"
+  hosts:
+    - host: api.nuget.org
+    # Nugget's own name, for uploads and nuget.config files that name it.
+    - host: nuget.corp.example
+  tls:
+    # A certificate for both names from the internal CA.
+    - secretName: nugget-tls
+      hosts:
+        - api.nuget.org
+        - nuget.corp.example
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 512Mi
+  limits:
+    memory: 2Gi
+
+podDisruptionBudget:
+  maxUnavailable: 1

@@ -1,0 +1,30 @@
+apiVersion: v2
+name: bento
+description: Bento, an offline container registry for air-gapped networks, backed only by S3. Answers as Docker Hub, ghcr.io, quay.io, gcr.io, registry.k8s.io, mcr.microsoft.com, public.ecr.aws and nvcr.io, so clients and Kubernetes nodes pull with their stock configuration. Optionally deploys Bento UI to browse the images.
+type: application
+# Chart version, bump it on every change. Pushing a new version to main
+# publishes it.
+version: 0.1.0
+# Bento image tag used when image.tag is not set: the latest release of
+# github.com/linus-berg/bento. The UI is versioned separately (ui.image.tag
+# in values.yaml).
+appVersion: "0.0.1"
+# policy/v1 PodDisruptionBudgets.
+kubeVersion: ">=1.21.0-0"
+home: https://github.com/linus-berg/bento
+icon: https://raw.githubusercontent.com/linus-berg/bento/main/assets/logo.svg
+sources:
+  - https://github.com/linus-berg/bento
+  - https://github.com/linus-berg/bento-ui
+  - https://github.com/linus-berg/helm-charts
+maintainers:
+  - name: linus-berg
+    url: https://github.com/linus-berg
+keywords:
+  - container
+  - registry
+  - oci
+  - mirror
+  - air-gapped
+  - offline
+  - s3

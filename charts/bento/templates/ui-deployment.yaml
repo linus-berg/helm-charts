@@ -1,0 +1,97 @@
+{{- if .Values.ui.enabled }}
+{{- $ui := .Values.ui -}}
+{{- $fullname := include "bento.fullname" . -}}
+{{- $ctx := dict "root" $ "component" "ui" -}}
+{{- $own := list -}}
+{{- range $ui.env -}}
+{{- $own = append $own (required "every ui.env entry needs a name" .name) -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "bento.ui.fullname" . }}
+  labels:
+    {{- include "bento.labels" $ctx | nindent 4 }}
+spec:
+  replicas: {{ $ui.replicas }}
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      {{- include "bento.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "bento.selectorLabels" $ctx | nindent 8 }}
+        {{- with $ui.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with $ui.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- with include "bento.imagePullSecrets" . | trim }}
+      {{- . | nindent 6 }}
+      {{- end }}
+      serviceAccountName: {{ .Values.serviceAccount.name | default (ternary $fullname "default" .Values.serviceAccount.create) }}
+      automountServiceAccountToken: {{ .Values.automountServiceAccountToken }}
+      {{- with $ui.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with include "bento.scheduling" $ui | trim }}
+      {{- . | nindent 6 }}
+      {{- end }}
+      containers:
+        - name: ui
+          image: {{ include "bento.image" (dict "root" $ "image" $ui.image) }}
+          imagePullPolicy: {{ $ui.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            {{- /* Bento's own name, so its catalog lists every registry.
+                   nginx resolves it once, when it starts. */}}
+            {{- if not (has "BENTO_URL" $own) }}
+            - name: BENTO_URL
+              value: {{ $ui.bentoUrl | default (printf "http://%s.%s.svc:%v" $fullname .Release.Namespace .Values.service.port) | trimSuffix "/" | quote }}
+            {{- end }}
+            {{- range $ui.env }}
+            - name: {{ .name | quote }}
+              {{- if not (kindIs "invalid" .value) }}
+              value: {{ include "bento.scalar" .value | quote }}
+              {{- end }}
+              {{- with .valueFrom }}
+              valueFrom:
+                {{- toYaml . | nindent 16 }}
+              {{- end }}
+            {{- end }}
+          {{- $probes := include "bento.probes" (dict "probes" .Values.probes "handlers" (dict
+                "startup" (dict "tcpSocket" (dict "port" "http"))
+                "liveness" (dict "tcpSocket" (dict "port" "http"))
+                "readiness" (dict "httpGet" (dict "path" "/" "port" "http")))) | fromYaml }}
+          {{- with include "bento.containerProbes" (dict "values" $ui "probes" $probes) | trim }}
+          {{- . | nindent 10 }}
+          {{- end }}
+          {{- with $ui.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $ui.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- /* The image's entrypoint renders its configuration template
+                   (with BENTO_URL) into this directory. */}}
+            - name: nginx-conf
+              mountPath: /etc/nginx/conf.d
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: nginx-conf
+          emptyDir: {}
+{{- end }}

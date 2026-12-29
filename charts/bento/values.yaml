@@ -1,0 +1,286 @@
+# Default values of the Bento chart. README.md documents every key and
+# values.example.yaml is a complete example. For installing without internet
+# access, see docs/offline.md in the chart repository.
+
+global:
+  # Registry of every image of the chart, replacing image.registry and
+  # ui.image.registry: an internal mirror (registry.corp.example), or another
+  # Bento under its own name with the registry as the first path component
+  # (bento.corp.example/ghcr.io).
+  imageRegistry: ""
+  # Secrets to pull images with, in addition to imagePullSecrets.
+  imagePullSecrets: []
+
+image:
+  registry: ghcr.io
+  repository: linus-berg/bento/api
+  # Empty means the chart's appVersion.
+  tag: ""
+  # sha256:... pins the image to this digest; the tag is then only for show.
+  digest: ""
+  pullPolicy: IfNotPresent
+
+# Names of Secrets to pull the images with (Bento's and the UI's).
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+replicas: 1
+
+# API keys for uploads and administration (Bento__ApiKeys__<n>). Without
+# any, uploads are disabled. Stored in the chart's Secret unless
+# existingSecret is set.
+apiKeys: []
+
+# The S3 compatible store everything lives in (Storage__*).
+storage:
+  # S3 endpoint, e.g. https://minio.corp.example:9000. Empty means AWS S3.
+  endpoint: ""
+  bucket: bento
+  # Key prefix, to share a bucket.
+  prefix: ""
+  region: us-east-1
+  # Static credentials, stored in the chart's Secret unless existingSecret is
+  # set. Empty: the AWS default credential chain.
+  accessKey: ""
+  secretKey: ""
+  # host/bucket/key URLs, needed by MinIO and most stores that aren't AWS.
+  forcePathStyle: true
+  # If-Match / If-None-Match on writes. Needed for more than one replica; set
+  # false (and run one replica) for stores that don't support them.
+  conditionalWrites: true
+  # Create the bucket when it is missing.
+  createBucket: true
+  # aws-chunked payload signing; set false for stores that reject it.
+  useChunkEncoding: true
+
+# A Secret you manage, used instead of the chart's. Its keys are the
+# variables they set: Bento__ApiKeys__0 (__1, ...), Storage__AccessKey and
+# Storage__SecretKey. Every key in it becomes an environment variable.
+existingSecret: ""
+
+# Any further Bento settings, written as in appsettings.json. Each becomes an
+# environment variable (Bento__MaxConcurrentUploads, ...) and wins over the
+# chart's own keys. See "Configuration" in Bento's README, e.g.
+#   Bento:
+#     MaxConcurrentUploads: 8
+#     DefaultRegistry: docker.io
+#     Gc:
+#       GraceHours: 48
+#   Logging:
+#     LogLevel:
+#       Default: Warning
+settings: {}
+
+# CA certificates to trust in addition to the image's, e.g. the internal CA
+# that signed the S3 endpoint's certificate. Mounted at /etc/bento/ca and
+# added to SSL_CERT_DIR.
+ca:
+  # PEM certificates, stored in the ConfigMap <fullname>-ca.
+  certificates: ""
+  # A ConfigMap you manage instead, every key a PEM file.
+  existingConfigMap: ""
+
+# HTTPS in Bento itself, on container port 8443 (Service port
+# service.httpsPort), next to plain HTTP on 8080. Clients pull from
+# https://registry-1.docker.io, https://ghcr.io, ..., so the certificate
+# needs every registry name Bento answers as. Leave it off to terminate TLS
+# at an Ingress or a load balancer instead.
+tls:
+  enabled: false
+  # A kubernetes.io/tls Secret (tls.crt, tls.key), e.g. from cert-manager or
+  # kubectl create secret tls.
+  secretName: ""
+
+service:
+  # ClusterIP, NodePort or LoadBalancer.
+  type: ClusterIP
+  # Port of plain HTTP, forwarded to container port 8080.
+  port: 80
+  # Port of HTTPS when tls.enabled, forwarded to container port 8443.
+  httpsPort: 443
+  # Node ports of NodePort and LoadBalancer Services, picked by Kubernetes
+  # when unset, e.g. {http: 30080, https: 30443}.
+  nodePorts: {}
+  annotations: {}
+  # LoadBalancer only. Many providers want the IP in an annotation instead.
+  loadBalancerIP: ""
+  loadBalancerSourceRanges: []
+  loadBalancerClass: ""
+  # Cluster or Local, for NodePort and LoadBalancer Services.
+  externalTrafficPolicy: ""
+
+ingress:
+  enabled: false
+  className: ""
+  # Uploads are single requests of up to 256 GiB and blobs stream for a long
+  # time: lift the proxy's body size limit and timeouts, e.g. for nginx
+  #   nginx.ingress.kubernetes.io/proxy-body-size: "0"
+  #   nginx.ingress.kubernetes.io/proxy-request-buffering: "off"
+  #   nginx.ingress.kubernetes.io/proxy-buffering: "off"
+  #   nginx.ingress.kubernetes.io/proxy-read-timeout: "14400"
+  #   nginx.ingress.kubernetes.io/proxy-send-timeout: "14400"
+  annotations: {}
+  # One entry per name Bento answers as, and its own name:
+  # - host: registry-1.docker.io
+  # - host: docker.io
+  # - host: index.docker.io
+  # - host: auth.docker.io
+  # - host: ghcr.io
+  # - host: quay.io
+  # - host: gcr.io
+  # - host: registry.k8s.io
+  # - host: mcr.microsoft.com
+  # - host: public.ecr.aws
+  # - host: nvcr.io
+  # - host: bento.corp.example
+  hosts: []
+  # - secretName: bento-tls
+  #   hosts: [registry-1.docker.io, docker.io, ..., bento.corp.example]
+  tls: []
+
+serviceAccount:
+  # Create a ServiceAccount, e.g. to annotate it for IRSA. Otherwise the pods
+  # run as serviceAccount.name, or the namespace's default.
+  create: false
+  name: ""
+  annotations: {}
+# Bento and the UI don't talk to the Kubernetes API.
+automountServiceAccountToken: false
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+
+# /tmp, an emptyDir, so the root filesystem can be read-only. Layers of old
+# `docker save` archives (<id>/layer.tar) are spooled here while they are
+# hashed, one at a time per upload: give it room for the largest such layer.
+tmp:
+  sizeLimit: ""
+  # Memory for a tmpfs.
+  medium: ""
+
+# Memory grows with the catalog: about 600 MB for 50,000 repositories, 2
+# million tags and 5 million manifests, plus the caches, plus uploads x
+# parts in flight x part size.
+resources: {}
+# The image is built for linux/amd64 only.
+nodeSelector: {}
+tolerations: []
+affinity: {}
+topologySpreadConstraints: []
+priorityClassName: ""
+# Uploads still streaming in when a pod stops are cut off, and blobs
+# complete by then stay stored. Raise it to let long uploads finish.
+terminationGracePeriodSeconds: 30
+# hostAliases of the pods, e.g. when the S3 endpoint isn't in the cluster's
+# DNS:
+#   - ip: 10.0.0.10
+#     hostnames: [minio.corp.example]
+hostAliases: []
+
+# Extra environment variables. Each has a name and either a value or a
+# valueFrom; they win over the chart's own.
+env: []
+envFrom: []
+extraVolumes: []
+extraVolumeMounts: []
+
+# Bento answers GET /health/ready with 200 once its catalog is loaded
+# (readiness). Its /health also reads the last garbage collection report from
+# S3, so the startup and liveness probes only check that port 8080 accepts
+# connections and an S3 outage doesn't restart the pods. The UI is probed the
+# same way on its port 8080, ready when it serves /. A key livenessProbe,
+# readinessProbe or startupProbe here (or under ui) replaces the chart's
+# probe of that kind; {} drops it.
+probes:
+  # false sets no probes, on Bento or the UI.
+  enabled: true
+  # Timing of each probe: any probe field except the handler.
+  startup:
+    periodSeconds: 5
+    timeoutSeconds: 5
+    # Five minutes to start before the pod is restarted.
+    failureThreshold: 60
+  liveness:
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3
+  readiness:
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3
+
+# Spec of a PodDisruptionBudget (minAvailable or maxUnavailable), none when
+# empty, e.g. {maxUnavailable: 1}.
+podDisruptionBudget: {}
+
+# Bento UI (github.com/linus-berg/bento-ui): a web page to browse the
+# repositories, tags and images. It reads Bento's read-only registry API
+# through its own nginx, so it needs no API key and can change nothing.
+ui:
+  enabled: false
+  image:
+    registry: ghcr.io
+    repository: linus-berg/bento-ui
+    # The UI is versioned separately from Bento.
+    tag: "0.0.1"
+    digest: ""
+    pullPolicy: IfNotPresent
+  replicas: 1
+  # Bento's address as the UI's pods see it, without a path. Empty: Bento's
+  # Service, http://<fullname>.<namespace>.svc:<service.port>. It must be
+  # Bento's own name, not a registry name it answers as, so that the UI sees
+  # the repositories of every registry.
+  bentoUrl: ""
+  service:
+    type: ClusterIP
+    # Forwarded to container port 8080.
+    port: 80
+    nodePorts: {}
+    annotations: {}
+    loadBalancerIP: ""
+    loadBalancerSourceRanges: []
+    loadBalancerClass: ""
+    externalTrafficPolicy: ""
+  ingress:
+    enabled: false
+    className: ""
+    annotations: {}
+    # Its own name, not one of the registry names Bento answers as:
+    # - host: images.corp.example
+    hosts: []
+    tls: []
+  podAnnotations: {}
+  podLabels: {}
+  podSecurityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  # nginx writes its configuration to /etc/nginx/conf.d at startup and its
+  # temporary files to /tmp; both are emptyDirs, so the root filesystem can
+  # be read-only.
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: [ALL]
+  resources: {}
+  # The image is built for linux/amd64 only.
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+  priorityClassName: ""
+  env: []
+  podDisruptionBudget: {}

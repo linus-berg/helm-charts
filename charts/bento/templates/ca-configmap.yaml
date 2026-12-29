@@ -1,0 +1,15 @@
+{{- /*
+CA certificates to trust, mounted at /etc/bento/ca and added to
+SSL_CERT_DIR. Not created when ca.existingConfigMap names a ConfigMap you
+manage.
+*/}}
+{{- if and .Values.ca.certificates (not .Values.ca.existingConfigMap) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "bento.caConfigMapName" . }}
+  labels:
+    {{- include "bento.labels" (dict "root" $ "component" "registry") | nindent 4 }}
+data:
+  ca-certificates.crt: {{ .Values.ca.certificates | quote }}
+{{- end }}

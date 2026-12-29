@@ -1,0 +1,1 @@
+{{- include "dashi.pdb" (dict "name" (include "dashi.fullname" .) "key" "podDisruptionBudget" "labels" (include "dashi.labels" (dict "root" $ "component" "portal")) "selector" (include "dashi.selectorLabels" (dict "root" $ "component" "portal")) "pdb" .Values.podDisruptionBudget) }}

@@ -1,0 +1,135 @@
+# A complete example: Dashi as the developer portal of a network without
+# internet access, describing the registries the bento, noodle and nugget
+# charts deploy, behind ingress-nginx. Replace the corp.example names with
+# yours; README.md describes every key and Dashi's README every field of the
+# config.
+#
+#   helm install dashi dashi-0.1.0.tgz -n portal -f my-values.yaml
+
+# The image from Bento (or another internal registry) under its own name, see
+# docs/offline.md. Leave it empty when ghcr.io itself resolves to Bento.
+global:
+  imageRegistry: bento.corp.example/ghcr.io
+
+replicas: 2
+
+config:
+  title: Developer services
+  categories: [Package registries, Containers and charts, Tools]
+  request: https://wiki.corp.example/request-a-package
+
+  services:
+    container-registry:
+      title: Container registry
+      url: https://bento.corp.example
+      icon: box
+      protocol: oci
+      description: Mirror of the public container registries (Bento).
+    npm-registry:
+      title: npm registry
+      url: https://npm.corp.example
+      icon: mirror.svg
+      protocol: npm
+      description: Mirror of registry.npmjs.org (Noodle).
+    nuget-server:
+      title: NuGet server
+      url: https://nuget.corp.example
+      icon: mirror.svg
+      protocol: nuget
+      description: Mirror of api.nuget.org (Nugget).
+
+  ecosystems:
+    containers:
+      title: Container images
+      category: Containers and charts
+      icon: cube
+      service: container-registry
+      description: docker, podman, containerd and Kubernetes nodes pull with stock configuration.
+      clients: [docker, podman, containerd, skopeo, crane, helm (OCI)]
+      domains:
+        - host: registry-1.docker.io
+          probe: /v2/
+        - host: docker.io
+          probe: /v2/
+        - host: ghcr.io
+          probe: /v2/
+        - host: quay.io
+          probe: /v2/
+        - host: registry.k8s.io
+          probe: /v2/
+      setup:
+        - label: Docker uses the OS store; restart the daemon after installing the CA
+          code: sudo systemctl restart docker
+      limitations:
+        - Read only; images arrive as archives (see the wiki).
+    npm:
+      title: npm
+      category: Package registries
+      icon: box
+      service: npm-registry
+      clients: [npm, npx, Yarn, pnpm, bun]
+      domains:
+        - host: registry.npmjs.org
+          probe: /-/ping
+        - host: registry.yarnpkg.com
+          probe: /-/ping
+      setup:
+        - label: Node.js doesn't use the OS certificate store by default
+          code: export NODE_EXTRA_CA_CERTS=/usr/local/share/ca-certificates/corp-root-ca.crt
+    nuget:
+      title: NuGet
+      category: Package registries
+      icon: box
+      service: nuget-server
+      clients: [dotnet, Visual Studio, Rider]
+      domains:
+        - host: api.nuget.org
+          probe: /v3/index.json
+      setup:
+        - label: If restores are slow or warn about certificate revocation checks
+          code: export NUGET_CERT_REVOCATION_MODE=offline
+
+  links:
+    - title: Image browser
+      url: https://images.corp.example
+      category: Tools
+      description: Every image in the container registry (Bento UI).
+      icon: search
+      health: true
+      featured: true
+
+  ca:
+    - name: corp-root-ca
+      title: Corporate root CA
+      file: corp-root-ca.crt
+
+# Next to dashi.yaml in /etc/dashi: the CA certificate the config publishes
+# (and Dashi's own checks trust) and the icon it names.
+files:
+  corp-root-ca.crt: |
+    -----BEGIN CERTIFICATE-----
+    MIIBszCCAVmgAwIBAgIUWgnRAXbAeuNbD1bAEo8Cx0iLtuowCgYIKoZIzj0EAwIw
+    -----END CERTIFICATE-----
+  mirror.svg: |
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M8 1 1 4v8l7 3 7-3V4z" fill="#2d72d2"/></svg>
+
+ingress:
+  enabled: true
+  className: nginx
+  hosts:
+    # Dashi must be served at the root of its own host name.
+    - host: dashi.corp.example
+  tls:
+    - secretName: dashi-tls
+      hosts:
+        - dashi.corp.example
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+podDisruptionBudget:
+  maxUnavailable: 1

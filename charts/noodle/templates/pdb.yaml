@@ -1,0 +1,1 @@
+{{- include "noodle.pdb" (dict "name" (include "noodle.fullname" .) "key" "podDisruptionBudget" "labels" (include "noodle.labels" (dict "root" $ "component" "registry")) "selector" (include "noodle.selectorLabels" (dict "root" $ "component" "registry")) "pdb" .Values.podDisruptionBudget) }}

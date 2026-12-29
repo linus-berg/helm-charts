@@ -1,0 +1,7 @@
+{{- $fullname := include "noodle.fullname" . -}}
+{{- $labels := include "noodle.labels" (dict "root" $ "component" "registry") -}}
+{{- include "noodle.service" (dict "root" $ "name" $fullname "labels" $labels "selector" (include "noodle.selectorLabels" (dict "root" $ "component" "registry")) "service" .Values.service "https" .Values.tls.enabled) }}
+{{- with include "noodle.ingress" (dict "name" $fullname "labels" $labels "ingress" .Values.ingress) | trim }}
+---
+{{ . }}
+{{- end }}

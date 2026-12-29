@@ -1,0 +1,56 @@
+{{- $fullname := include "dashi.fullname" . -}}
+{{- $service := .Values.service -}}
+{{- $type := $service.type | default "ClusterIP" -}}
+Dashi {{ .Values.image.tag | default .Chart.AppVersion }} is deployed as {{ $fullname }} in namespace {{ .Release.Namespace }}.
+
+Inside the cluster:
+  http://{{ $fullname }}.{{ .Release.Namespace }}.svc:{{ $service.port }}/
+{{- if .Values.tls.enabled }}
+  https://{{ $fullname }}.{{ .Release.Namespace }}.svc:{{ $service.httpsPort }}/
+{{- end }}
+
+From outside:
+{{- if .Values.ingress.enabled }}
+{{- range .Values.ingress.hosts }}
+  {{ if $.Values.ingress.tls }}https{{ else }}http{{ end }}://{{ .host | default "<ingress address>" }}{{ (first (.paths | default (list (dict)))).path | default "/" }}
+{{- end }}
+{{- else if eq $type "LoadBalancer" }}
+  kubectl get service -n {{ .Release.Namespace }} {{ $fullname }}   # EXTERNAL-IP
+{{- else if eq $type "NodePort" }}
+  kubectl get service -n {{ .Release.Namespace }} {{ $fullname }}   # node ports
+{{- else }}
+  kubectl port-forward -n {{ .Release.Namespace }} service/{{ $fullname }} 8080:{{ $service.port }}
+{{- end }}
+
+{{- if .Values.existingConfigMap }}
+
+The configuration comes from the ConfigMap {{ .Values.existingConfigMap }}, mounted at /etc/dashi.
+{{- else if not .Values.config }}
+
+config is empty, so Dashi shows a portal with just a title. Describe your
+services, ecosystems and links in config (see the chart's README).
+{{- end }}
+{{- if .Values.rolloutOnConfigChange }}
+
+The pods restart whenever the configuration changes.
+{{- else }}
+
+Dashi picks up changes of the configuration within about a minute, without
+restarting, and keeps the last valid one live when a change has problems.
+See the problems of the last load with:
+
+  kubectl exec -n {{ .Release.Namespace }} deploy/{{ $fullname }} -- \
+    bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080; printf "GET /api/status HTTP/1.0\r\n\r\n" >&3; cat <&3'
+{{- end }}
+
+Validate the deployed configuration and check that Dashi is ready:
+
+  helm test {{ .Release.Name }} -n {{ .Release.Namespace }}
+{{- range .Values.ingress.hosts }}
+{{- range .paths }}
+{{- if ne (.path | default "/") "/" }}
+
+WARNING: ingress path {{ .path }}: Dashi must be served at the root of its own host name.
+{{- end }}
+{{- end }}
+{{- end }}

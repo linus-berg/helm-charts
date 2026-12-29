@@ -1,0 +1,85 @@
+# A complete example: Bento answering as Docker Hub, ghcr.io, quay.io, ... in
+# a network without internet access, serving TLS itself on a LoadBalancer
+# Service with a fixed address that every registry name resolves to, storing
+# in a MinIO whose certificate comes from an internal CA, with Bento UI behind
+# ingress-nginx. Replace the corp.example names with yours; README.md
+# describes every key and docs/offline.md how to install it offline.
+#
+#   helm install bento bento-0.1.0.tgz -n registry -f my-values.yaml
+
+replicas: 2
+
+# The API key and the S3 credentials from a Secret, rather than the values:
+#   kubectl create secret generic bento-credentials -n registry \
+#     --from-literal=Bento__ApiKeys__0="$(openssl rand -hex 24)" \
+#     --from-literal=Storage__AccessKey=bento \
+#     --from-literal=Storage__SecretKey=...
+existingSecret: bento-credentials
+
+storage:
+  endpoint: https://minio.corp.example:9000
+  bucket: bento
+
+# The internal CA that signed MinIO's certificate.
+ca:
+  certificates: |
+    -----BEGIN CERTIFICATE-----
+    MIIBszCCAVmgAwIBAgIUWgnRAXbAeuNbD1bAEo8Cx0iLtuowCgYIKoZIzj0EAwIw
+    -----END CERTIFICATE-----
+
+# One certificate for every registry name and Bento's own, from the internal
+# CA (Bento's deploy/generate-certs.sh makes one for testing):
+#   kubectl create secret tls bento-tls -n registry --cert=bento.crt --key=bento.key
+tls:
+  enabled: true
+  secretName: bento-tls
+
+# Nodes and clients outside the cluster pull from https://<registry name>/
+# on port 443, so the registry names resolve to this address in the internal
+# DNS. Uploads go straight to Bento, with no proxy in between limiting their
+# size or time.
+service:
+  type: LoadBalancer
+  httpsPort: 443
+  # Plain HTTP, for the UI and tools inside the cluster.
+  port: 80
+  annotations:
+    metallb.universe.tf/loadBalancerIPs: 10.0.20.10
+  externalTrafficPolicy: Local
+
+# Old `docker save` archives spool layers here while they are hashed.
+tmp:
+  sizeLimit: 20Gi
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 1Gi
+  limits:
+    memory: 4Gi
+
+# The image is built for linux/amd64 only.
+nodeSelector:
+  kubernetes.io/arch: amd64
+
+# Let uploads in progress finish when a pod stops.
+terminationGracePeriodSeconds: 600
+
+podDisruptionBudget:
+  maxUnavailable: 1
+
+ui:
+  enabled: true
+  replicas: 2
+  nodeSelector:
+    kubernetes.io/arch: amd64
+  ingress:
+    enabled: true
+    className: nginx
+    hosts:
+      # A name of its own, not one of the registry names.
+      - host: images.corp.example
+    tls:
+      - secretName: images-tls
+        hosts:
+          - images.corp.example

@@ -1,0 +1,131 @@
+{{- $fullname := include "noodle.fullname" . -}}
+{{- $caConfigMap := include "noodle.caConfigMapName" . -}}
+{{- $tmp := dict -}}
+{{- range $key := list "medium" "sizeLimit" -}}
+{{- with get $.Values.tmp $key -}}
+{{- $_ := set $tmp $key . -}}
+{{- end -}}
+{{- end -}}
+{{- if and .Values.tls.enabled (not .Values.tls.secretName) -}}
+{{- fail "tls.secretName must name a kubernetes.io/tls Secret when tls.enabled is true" -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "noodle.labels" (dict "root" $ "component" "registry") | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicas }}
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      {{- include "noodle.selectorLabels" (dict "root" $ "component" "registry") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "noodle.selectorLabels" (dict "root" $ "component" "registry") | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        {{- /* Restart the pods when the Secret or the CA certificates the
+               chart manages change. Secrets and ConfigMaps you manage are
+               not watched. */}}
+        {{- if not .Values.existingSecret }}
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+        {{- end }}
+        {{- if .Values.ca.certificates }}
+        checksum/ca: {{ include (print $.Template.BasePath "/ca-configmap.yaml") . | sha256sum }}
+        {{- end }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with include "noodle.imagePullSecrets" . | trim }}
+      {{- . | nindent 6 }}
+      {{- end }}
+      serviceAccountName: {{ .Values.serviceAccount.name | default (ternary $fullname "default" .Values.serviceAccount.create) }}
+      automountServiceAccountToken: {{ .Values.automountServiceAccountToken }}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      {{- with .Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with include "noodle.scheduling" .Values | trim }}
+      {{- . | nindent 6 }}
+      {{- end }}
+      {{- with .Values.hostAliases }}
+      hostAliases:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: noodle
+          image: {{ include "noodle.image" (dict "root" $ "image" .Values.image) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+            {{- if .Values.tls.enabled }}
+            - name: https
+              containerPort: 8443
+              protocol: TCP
+            {{- end }}
+          {{- with include "noodle.env" . | trim }}
+          env:
+            {{- . | nindent 12 }}
+          {{- end }}
+          envFrom:
+            - secretRef:
+                name: {{ include "noodle.secretName" . }}
+            {{- with .Values.envFrom }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- $probes := include "noodle.probes" (dict "probes" .Values.probes "handlers" (dict
+                "startup" (dict "httpGet" (dict "path" "/health" "port" "http"))
+                "liveness" (dict "httpGet" (dict "path" "/health" "port" "http"))
+                "readiness" (dict "httpGet" (dict "path" "/health/ready" "port" "http")))) | fromYaml }}
+          {{- with include "noodle.containerProbes" (dict "values" .Values "probes" $probes) | trim }}
+          {{- . | nindent 10 }}
+          {{- end }}
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- if $caConfigMap }}
+            - name: ca
+              mountPath: /etc/noodle/ca
+              readOnly: true
+            {{- end }}
+            {{- if .Values.tls.enabled }}
+            - name: tls
+              mountPath: /etc/noodle/tls
+              readOnly: true
+            {{- end }}
+            {{- with .Values.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {{ $tmp | toJson }}
+        {{- if $caConfigMap }}
+        - name: ca
+          configMap:
+            name: {{ $caConfigMap }}
+        {{- end }}
+        {{- if .Values.tls.enabled }}
+        - name: tls
+          secret:
+            secretName: {{ .Values.tls.secretName }}
+        {{- end }}
+        {{- with .Values.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}

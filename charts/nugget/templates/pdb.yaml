@@ -1,0 +1,1 @@
+{{- include "nugget.pdb" (dict "name" (include "nugget.fullname" .) "key" "podDisruptionBudget" "labels" (include "nugget.labels" (dict "root" $ "component" "server")) "selector" (include "nugget.selectorLabels" (dict "root" $ "component" "server")) "pdb" .Values.podDisruptionBudget) }}

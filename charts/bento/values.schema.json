@@ -1,0 +1,259 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Values of the Bento chart",
+  "description": "See README.md for what every key does. Self-contained (no remote references), so it validates without network access.",
+  "type": "object",
+  "additionalProperties": false,
+  "definitions": {
+    "credential": { "type": ["string", "number"] },
+    "tag": { "type": ["string", "number"] },
+    "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+    "stringMap": { "type": "object", "additionalProperties": { "type": "string" } },
+    "intOrPercent": { "type": ["integer", "string"] },
+    "pullSecrets": {
+      "type": "array",
+      "items": {
+        "anyOf": [
+          { "type": "string", "minLength": 1 },
+          { "type": "object", "required": ["name"], "properties": { "name": { "type": "string", "minLength": 1 } } }
+        ]
+      }
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository"],
+      "properties": {
+        "registry": { "type": "string" },
+        "repository": { "type": "string", "minLength": 1 },
+        "tag": { "$ref": "#/definitions/tag" },
+        "digest": { "type": "string", "pattern": "^(sha256:[a-f0-9]{64})?$" },
+        "pullPolicy": { "enum": ["Always", "IfNotPresent", "Never"] }
+      }
+    },
+    "probeTiming": {
+      "description": "Probe fields except the handler, which the chart sets.",
+      "type": "object",
+      "not": {
+        "anyOf": [
+          { "required": ["httpGet"] },
+          { "required": ["tcpSocket"] },
+          { "required": ["exec"] },
+          { "required": ["grpc"] }
+        ]
+      },
+      "properties": {
+        "initialDelaySeconds": { "type": "integer", "minimum": 0 },
+        "periodSeconds": { "type": "integer", "minimum": 1 },
+        "timeoutSeconds": { "type": "integer", "minimum": 1 },
+        "successThreshold": { "type": "integer", "minimum": 1 },
+        "failureThreshold": { "type": "integer", "minimum": 1 },
+        "terminationGracePeriodSeconds": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "probes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "startup": { "$ref": "#/definitions/probeTiming" },
+        "liveness": { "$ref": "#/definitions/probeTiming" },
+        "readiness": { "$ref": "#/definitions/probeTiming" }
+      }
+    },
+    "service": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": { "enum": ["ClusterIP", "NodePort", "LoadBalancer"] },
+        "port": { "$ref": "#/definitions/port" },
+        "httpsPort": { "$ref": "#/definitions/port" },
+        "nodePorts": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "http": { "$ref": "#/definitions/port" }, "https": { "$ref": "#/definitions/port" } }
+        },
+        "annotations": { "$ref": "#/definitions/stringMap" },
+        "loadBalancerIP": { "type": "string" },
+        "loadBalancerSourceRanges": { "type": "array", "items": { "type": "string" } },
+        "loadBalancerClass": { "type": "string" },
+        "externalTrafficPolicy": { "enum": ["", "Cluster", "Local"] }
+      }
+    },
+    "ingress": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "className": { "type": "string" },
+        "annotations": { "$ref": "#/definitions/stringMap" },
+        "hosts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "host": { "type": "string" },
+              "paths": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "path": { "type": "string", "pattern": "^/" },
+                    "pathType": { "enum": ["Prefix", "Exact", "ImplementationSpecific"] }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "tls": { "type": "array", "items": { "type": "object" } }
+      }
+    },
+    "env": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "value": { "type": ["string", "number", "boolean", "null"] },
+          "valueFrom": { "type": "object" }
+        }
+      }
+    },
+    "podDisruptionBudget": {
+      "type": "object",
+      "properties": {
+        "minAvailable": { "$ref": "#/definitions/intOrPercent" },
+        "maxUnavailable": { "$ref": "#/definitions/intOrPercent" },
+        "unhealthyPodEvictionPolicy": { "enum": ["IfHealthyBudget", "AlwaysAllow"] }
+      }
+    },
+    "settings": {
+      "description": "Settings as in appsettings.json; every leaf becomes an environment variable.",
+      "type": "object",
+      "additionalProperties": { "type": ["object", "array", "string", "number", "boolean", "null"] }
+    }
+  },
+  "properties": {
+    "global": {
+      "type": "object",
+      "properties": {
+        "imageRegistry": { "type": "string" },
+        "imagePullSecrets": { "$ref": "#/definitions/pullSecrets" }
+      }
+    },
+    "image": { "$ref": "#/definitions/image" },
+    "imagePullSecrets": { "$ref": "#/definitions/pullSecrets" },
+    "nameOverride": { "type": "string" },
+    "fullnameOverride": { "type": "string" },
+    "replicas": { "type": "integer", "minimum": 0 },
+    "apiKeys": { "type": "array", "items": { "$ref": "#/definitions/credential" } },
+    "storage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "endpoint": { "type": "string", "pattern": "^(https?://.+)?$" },
+        "bucket": { "type": "string", "minLength": 3 },
+        "prefix": { "type": "string" },
+        "region": { "type": "string" },
+        "accessKey": { "$ref": "#/definitions/credential" },
+        "secretKey": { "$ref": "#/definitions/credential" },
+        "forcePathStyle": { "type": "boolean" },
+        "conditionalWrites": { "type": "boolean" },
+        "createBucket": { "type": "boolean" },
+        "useChunkEncoding": { "type": "boolean" }
+      }
+    },
+    "existingSecret": { "type": "string" },
+    "settings": { "$ref": "#/definitions/settings" },
+    "ca": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "certificates": { "type": "string" }, "existingConfigMap": { "type": "string" } }
+    },
+    "tls": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "enabled": { "type": "boolean" }, "secretName": { "type": "string" } }
+    },
+    "service": { "$ref": "#/definitions/service" },
+    "ingress": { "$ref": "#/definitions/ingress" },
+    "serviceAccount": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "create": { "type": "boolean" },
+        "name": { "type": "string" },
+        "annotations": { "$ref": "#/definitions/stringMap" }
+      }
+    },
+    "automountServiceAccountToken": { "type": "boolean" },
+    "podAnnotations": { "$ref": "#/definitions/stringMap" },
+    "podLabels": { "$ref": "#/definitions/stringMap" },
+    "podSecurityContext": { "type": "object" },
+    "securityContext": { "type": "object" },
+    "tmp": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "sizeLimit": { "type": "string" }, "medium": { "enum": ["", "Memory"] } }
+    },
+    "resources": { "type": "object" },
+    "nodeSelector": { "$ref": "#/definitions/stringMap" },
+    "tolerations": { "type": "array", "items": { "type": "object" } },
+    "affinity": { "type": "object" },
+    "topologySpreadConstraints": { "type": "array", "items": { "type": "object" } },
+    "priorityClassName": { "type": "string" },
+    "terminationGracePeriodSeconds": { "type": "integer", "minimum": 0 },
+    "hostAliases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["ip", "hostnames"],
+        "properties": {
+          "ip": { "type": "string", "minLength": 1 },
+          "hostnames": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
+        }
+      }
+    },
+    "env": { "$ref": "#/definitions/env" },
+    "envFrom": { "type": "array", "items": { "type": "object" } },
+    "extraVolumes": { "type": "array", "items": { "type": "object", "required": ["name"] } },
+    "extraVolumeMounts": { "type": "array", "items": { "type": "object", "required": ["name", "mountPath"] } },
+    "probes": { "$ref": "#/definitions/probes" },
+    "livenessProbe": { "type": "object" },
+    "readinessProbe": { "type": "object" },
+    "startupProbe": { "type": "object" },
+    "podDisruptionBudget": { "$ref": "#/definitions/podDisruptionBudget" },
+    "ui": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "image": { "$ref": "#/definitions/image" },
+        "replicas": { "type": "integer", "minimum": 0 },
+        "bentoUrl": { "type": "string", "pattern": "^(https?://[^/]+/?)?$" },
+        "service": { "$ref": "#/definitions/service" },
+        "ingress": { "$ref": "#/definitions/ingress" },
+        "podAnnotations": { "$ref": "#/definitions/stringMap" },
+        "podLabels": { "$ref": "#/definitions/stringMap" },
+        "podSecurityContext": { "type": "object" },
+        "securityContext": { "type": "object" },
+        "resources": { "type": "object" },
+        "nodeSelector": { "$ref": "#/definitions/stringMap" },
+        "tolerations": { "type": "array", "items": { "type": "object" } },
+        "affinity": { "type": "object" },
+        "topologySpreadConstraints": { "type": "array", "items": { "type": "object" } },
+        "priorityClassName": { "type": "string" },
+        "env": { "$ref": "#/definitions/env" },
+        "livenessProbe": { "type": "object" },
+        "readinessProbe": { "type": "object" },
+        "startupProbe": { "type": "object" },
+        "podDisruptionBudget": { "$ref": "#/definitions/podDisruptionBudget" }
+      }
+    }
+  }
+}

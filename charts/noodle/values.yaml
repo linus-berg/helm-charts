@@ -1,0 +1,203 @@
+# Default values of the Noodle chart. README.md documents every key and
+# values.example.yaml is a complete example. For installing without internet
+# access, see docs/offline.md in the chart repository.
+
+global:
+  # Registry of every image of the chart, replacing image.registry: an
+  # internal mirror (registry.corp.example), or Bento under its own name with
+  # the registry as the first path component (bento.corp.example/ghcr.io).
+  imageRegistry: ""
+  # Secrets to pull images with, in addition to imagePullSecrets.
+  imagePullSecrets: []
+
+image:
+  registry: ghcr.io
+  repository: linus-berg/noodle/api
+  # Empty means the chart's appVersion.
+  tag: ""
+  # sha256:... pins the image to this digest; the tag is then only for show.
+  digest: ""
+  pullPolicy: IfNotPresent
+
+# Names of Secrets to pull the image with.
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+replicas: 1
+
+# API keys for uploads, deletes, dist-tags, advisory imports and rebuilds
+# (Noodle__ApiKeys__<n>). Without any, writing is disabled. Stored in the
+# chart's Secret unless existingSecret is set.
+apiKeys: []
+
+# Base URL of tarball URLs (Noodle__PublicBaseUrl), e.g.
+# https://registry.npmjs.org. Empty: the scheme and host of each request.
+publicBaseUrl: ""
+
+# The S3 compatible store everything lives in (Storage__*).
+storage:
+  # S3 endpoint, e.g. https://minio.corp.example:9000. Empty means AWS S3.
+  endpoint: ""
+  bucket: npm
+  # Key prefix, to share a bucket.
+  prefix: ""
+  region: us-east-1
+  # Static credentials, stored in the chart's Secret unless existingSecret is
+  # set. Empty: the AWS default credential chain.
+  accessKey: ""
+  secretKey: ""
+  # host/bucket/key URLs, needed by MinIO and most stores that aren't AWS.
+  forcePathStyle: true
+  # If-Match / If-None-Match on writes. Needed for more than one replica; set
+  # false (and run one replica) for stores that don't support them.
+  conditionalWrites: true
+  # Create the bucket when it is missing.
+  createBucket: true
+  # aws-chunked uploads; set false for stores that reject them.
+  useChunkEncoding: true
+
+# A Secret you manage, used instead of the chart's. Its keys are the
+# variables they set: Noodle__ApiKeys__0 (__1, ...), Storage__AccessKey and
+# Storage__SecretKey. Every key in it becomes an environment variable.
+existingSecret: ""
+
+# Any further Noodle settings, written as in appsettings.json. Each becomes
+# an environment variable (Noodle__MaxTarballBytes, ...) and wins over the
+# chart's own keys. See "Configuration" in Noodle's README, e.g.
+#   Noodle:
+#     MaxTarballBytes: 4294967296
+#     Sync:
+#       PollIntervalSeconds: 10
+#   Logging:
+#     LogLevel:
+#       Default: Warning
+settings: {}
+
+# CA certificates to trust in addition to the image's, e.g. the internal CA
+# that signed the S3 endpoint's certificate. Mounted at /etc/noodle/ca and
+# added to SSL_CERT_DIR.
+ca:
+  # PEM certificates, stored in the ConfigMap <fullname>-ca.
+  certificates: ""
+  # A ConfigMap you manage instead, every key a PEM file.
+  existingConfigMap: ""
+
+# HTTPS in Noodle itself, on container port 8443 (Service port
+# service.httpsPort), next to plain HTTP on 8080. Clients connect to
+# https://registry.npmjs.org, so the certificate needs that name and
+# registry.yarnpkg.com. Leave it off to terminate TLS at an Ingress or a
+# load balancer instead.
+tls:
+  enabled: false
+  # A kubernetes.io/tls Secret (tls.crt, tls.key), e.g. from cert-manager or
+  # kubectl create secret tls.
+  secretName: ""
+
+service:
+  # ClusterIP, NodePort or LoadBalancer.
+  type: ClusterIP
+  # Port of plain HTTP, forwarded to container port 8080.
+  port: 80
+  # Port of HTTPS when tls.enabled, forwarded to container port 8443.
+  httpsPort: 443
+  # Node ports of NodePort and LoadBalancer Services, picked by Kubernetes
+  # when unset, e.g. {http: 30080, https: 30443}.
+  nodePorts: {}
+  annotations: {}
+  # LoadBalancer only. Many providers want the IP in an annotation instead.
+  loadBalancerIP: ""
+  loadBalancerSourceRanges: []
+  loadBalancerClass: ""
+  # Cluster or Local, for NodePort and LoadBalancer Services.
+  externalTrafficPolicy: ""
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  # - host: registry.npmjs.org
+  # - host: registry.yarnpkg.com
+  # - host: npm.corp.example
+  #   paths:
+  #     - path: /
+  #       pathType: Prefix
+  hosts: []
+  # - secretName: noodle-tls
+  #   hosts: [registry.npmjs.org, registry.yarnpkg.com, npm.corp.example]
+  tls: []
+
+serviceAccount:
+  # Create a ServiceAccount, e.g. to annotate it for IRSA. Otherwise the pods
+  # run as serviceAccount.name, or the namespace's default.
+  create: false
+  name: ""
+  annotations: {}
+# Noodle doesn't talk to the Kubernetes API.
+automountServiceAccountToken: false
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+
+# /tmp, an emptyDir, so the root filesystem can be read-only.
+tmp:
+  sizeLimit: ""
+  # Memory for a tmpfs.
+  medium: ""
+
+resources: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+topologySpreadConstraints: []
+priorityClassName: ""
+terminationGracePeriodSeconds: 30
+# hostAliases of the pods, e.g. when the S3 endpoint isn't in the cluster's
+# DNS:
+#   - ip: 10.0.0.10
+#     hostnames: [minio.corp.example]
+hostAliases: []
+
+# Extra environment variables. Each has a name and either a value or a
+# valueFrom; they win over the chart's own.
+env: []
+envFrom: []
+extraVolumes: []
+extraVolumeMounts: []
+
+# Noodle answers GET /health (running; used by the startup and liveness
+# probes) and /health/ready (the catalog is loaded; readiness), both on port
+# 8080 and without touching S3. A key livenessProbe, readinessProbe or
+# startupProbe here replaces the chart's probe of that kind; {} drops it.
+probes:
+  # false sets no probes.
+  enabled: true
+  # Timing of each probe: any probe field except the handler.
+  startup:
+    periodSeconds: 5
+    timeoutSeconds: 5
+    # Five minutes to start before the pod is restarted.
+    failureThreshold: 60
+  liveness:
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3
+  readiness:
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3
+
+# Spec of a PodDisruptionBudget (minAvailable or maxUnavailable), none when
+# empty, e.g. {maxUnavailable: 1}.
+podDisruptionBudget: {}

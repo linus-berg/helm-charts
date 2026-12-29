@@ -1,0 +1,27 @@
+apiVersion: v2
+name: noodle
+description: Noodle, an offline npm registry for air-gapped networks, backed only by S3. Answers as registry.npmjs.org and registry.yarnpkg.com, so npm, Yarn, pnpm and bun work with their stock configuration.
+type: application
+# Chart version, bump it on every change. Pushing a new version to main
+# publishes it.
+version: 0.1.0
+# Noodle image tag used when image.tag is not set: the latest release of
+# github.com/linus-berg/noodle.
+appVersion: "0.0.2"
+# policy/v1 PodDisruptionBudgets.
+kubeVersion: ">=1.21.0-0"
+home: https://github.com/linus-berg/noodle
+icon: https://raw.githubusercontent.com/linus-berg/noodle/main/assets/logo.svg
+sources:
+  - https://github.com/linus-berg/noodle
+  - https://github.com/linus-berg/helm-charts
+maintainers:
+  - name: linus-berg
+    url: https://github.com/linus-berg
+keywords:
+  - npm
+  - registry
+  - mirror
+  - air-gapped
+  - offline
+  - s3

@@ -1,0 +1,11 @@
+{{- $registry := dict "root" $ "component" "registry" -}}
+{{- with include "bento.pdb" (dict "name" (include "bento.fullname" .) "key" "podDisruptionBudget" "labels" (include "bento.labels" $registry) "selector" (include "bento.selectorLabels" $registry) "pdb" .Values.podDisruptionBudget) | trim }}
+{{ . }}
+{{- end }}
+{{- if .Values.ui.enabled }}
+{{- $ui := dict "root" $ "component" "ui" -}}
+{{- with include "bento.pdb" (dict "name" (include "bento.ui.fullname" .) "key" "ui.podDisruptionBudget" "labels" (include "bento.labels" $ui) "selector" (include "bento.selectorLabels" $ui) "pdb" .Values.ui.podDisruptionBudget) | trim }}
+---
+{{ . }}
+{{- end }}
+{{- end }}

@@ -1,0 +1,52 @@
+{{- $fullname := include "nugget.fullname" . -}}
+{{- $service := .Values.service -}}
+{{- $type := $service.type | default "ClusterIP" -}}
+Nugget {{ .Values.image.tag | default .Chart.AppVersion }} is deployed as {{ $fullname }} in namespace {{ .Release.Namespace }}.
+
+Inside the cluster:
+  http://{{ $fullname }}.{{ .Release.Namespace }}.svc:{{ $service.port }}/
+{{- if .Values.tls.enabled }}
+  https://{{ $fullname }}.{{ .Release.Namespace }}.svc:{{ $service.httpsPort }}/
+{{- end }}
+
+From outside:
+{{- if .Values.ingress.enabled }}
+{{- range .Values.ingress.hosts }}
+  {{ if $.Values.ingress.tls }}https{{ else }}http{{ end }}://{{ .host | default "<ingress address>" }}{{ (first (.paths | default (list (dict)))).path | default "/" }}
+{{- end }}
+{{- else if eq $type "LoadBalancer" }}
+  kubectl get service -n {{ .Release.Namespace }} {{ $fullname }}   # EXTERNAL-IP
+{{- else if eq $type "NodePort" }}
+  kubectl get service -n {{ .Release.Namespace }} {{ $fullname }}   # node ports
+{{- else }}
+  kubectl port-forward -n {{ .Release.Namespace }} service/{{ $fullname }} 8080:{{ $service.port }}
+{{- end }}
+
+Point api.nuget.org at it in your DNS, with a certificate for that name
+that clients trust, and dotnet, Visual Studio and Rider use it with the
+stock NuGet configuration. Upload packages with:
+
+  curl -X PUT -H "X-NuGet-ApiKey: $NUGGET_API_KEY" \
+    --data-binary @newtonsoft.json.13.0.3.nupkg https://api.nuget.org/api/v2/package
+
+Check that it is up and has loaded its catalog from the bucket:
+
+  helm test {{ .Release.Name }} -n {{ .Release.Namespace }}
+
+{{- $warnings := list }}
+{{- if and (not .Values.apiKeys) (not .Values.existingSecret) }}
+{{- $warnings = append $warnings "No API key is set (apiKeys or existingSecret), so uploads, unlisting and deletes are disabled." }}
+{{- end }}
+{{- if not .Values.storage.endpoint }}
+{{- $warnings = append $warnings "storage.endpoint is empty, so Nugget uses AWS S3, which an offline network cannot reach. Set it to your S3 compatible store." }}
+{{- end }}
+{{- if and (gt (int .Values.replicas) 1) (not .Values.storage.conditionalWrites) }}
+{{- $warnings = append $warnings (printf "%d replicas run with storage.conditionalWrites false. Without conditional writes concurrent uploads can lose versions; run one replica." (int .Values.replicas)) }}
+{{- end }}
+{{- if and (not .Values.existingSecret) (ne (empty .Values.storage.accessKey) (empty .Values.storage.secretKey)) }}
+{{- $warnings = append $warnings "Only one of storage.accessKey and storage.secretKey is set; set both, or neither to use the AWS default credential chain." }}
+{{- end }}
+{{- range $warnings }}
+
+WARNING: {{ . }}
+{{- end }}

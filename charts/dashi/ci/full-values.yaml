@@ -1,0 +1,174 @@
+# Uses every feature of the chart, so CI renders and validates every template
+# path. Not meant as an example, see values.example.yaml for that.
+global:
+  imageRegistry: bento.corp.example/ghcr.io/
+  imagePullSecrets:
+    - registry-a
+image:
+  tag: "0.0.2"
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  pullPolicy: Always
+imagePullSecrets:
+  - name: registry-b
+  - registry-a
+fullnameOverride: portal
+replicas: 2
+config: |
+  # Kept as a string, with its comments.
+  title: Developer services
+  categories: [Package registries]
+  services:
+    npm-registry:
+      title: npm registry
+      url: https://npm.corp.example
+      icon: mirror.svg
+  ecosystems:
+    npm:
+      title: npm
+      category: Package registries
+      service: npm-registry
+      domains:
+        - registry.npmjs.org
+  ca:
+    - name: corp-root-ca
+      file: corp-root-ca.crt
+files:
+  corp-root-ca.crt: |
+    -----BEGIN CERTIFICATE-----
+    MIIBszCCAVmgAwIBAgIUWgnRAXbAeuNbD1bAEo8Cx0iLtuowCgYIKoZIzj0EAwIw
+    -----END CERTIFICATE-----
+  mirror.svg: <svg xmlns="http://www.w3.org/2000/svg"/>
+binaryFiles:
+  logo.png: |
+    iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgAAAAAgABVKJPXQAA
+    AABJRU5ErkJggg==
+rolloutOnConfigChange: true
+settings:
+  Dashi:
+    Probe:
+      IntervalSeconds: 30
+      Domains: false
+  Logging:
+    Console:
+      FormatterName: json
+tls:
+  enabled: true
+  secretName: portal-tls
+service:
+  type: LoadBalancer
+  port: 8080
+  httpsPort: 443
+  nodePorts:
+    http: 30080
+    https: 30443
+  annotations:
+    metallb.universe.tf/loadBalancerIPs: 10.0.0.20
+  loadBalancerIP: 10.0.0.20
+  loadBalancerSourceRanges:
+    - 10.0.0.0/8
+  loadBalancerClass: metallb
+  externalTrafficPolicy: Local
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "0"
+  hosts:
+    - host: dashi.corp.example
+    - host: portal.corp.example
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: portal-tls
+      hosts:
+        - dashi.corp.example
+        - portal.corp.example
+serviceAccount:
+  create: true
+  annotations:
+    example.com/owner: platform
+automountServiceAccountToken: false
+podAnnotations:
+  prometheus.io/scrape: "false"
+podLabels:
+  team: platform
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1654
+  fsGroup: 1654
+securityContext:
+  readOnlyRootFilesystem: true
+tmp:
+  sizeLimit: 2Gi
+  medium: Memory
+resources:
+  requests:
+    cpu: 100m
+    memory: 512Mi
+  limits:
+    memory: 2Gi
+nodeSelector:
+  kubernetes.io/os: linux
+tolerations:
+  - key: dedicated
+    operator: Equal
+    value: mirrors
+    effect: NoSchedule
+affinity:
+  podAntiAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          topologyKey: kubernetes.io/hostname
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: dashi
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: topology.kubernetes.io/zone
+    whenUnsatisfiable: ScheduleAnyway
+    labelSelector:
+      matchLabels:
+        app.kubernetes.io/name: dashi
+priorityClassName: system-cluster-critical
+terminationGracePeriodSeconds: 60
+hostAliases:
+  - ip: 10.0.0.10
+    hostnames:
+      - npm.corp.example
+env:
+  - name: DOTNET_gcServer
+    value: 1
+  - name: Dashi__Probe__TimeoutSeconds
+    valueFrom:
+      configMapKeyRef:
+        name: dashi-tuning
+        key: probe-timeout
+  # Replaces the chart's SSL_CERT_DIR.
+  - name: SSL_CERT_DIR
+    value: /etc/ssl/certs:/etc/dashi:/etc/extra-ca
+envFrom:
+  - configMapRef:
+      name: dashi-extra
+extraVolumes:
+  - name: extra-ca
+    configMap:
+      name: extra-ca
+extraVolumeMounts:
+  - name: extra-ca
+    mountPath: /etc/extra-ca
+    readOnly: true
+probes:
+  enabled: true
+  startup:
+    failureThreshold: 120
+  readiness:
+    initialDelaySeconds: 5
+livenessProbe:
+  tcpSocket:
+    port: http
+  periodSeconds: 20
+readinessProbe: {}
+podDisruptionBudget:
+  maxUnavailable: 1

@@ -1,0 +1,7 @@
+{{- $fullname := include "dashi.fullname" . -}}
+{{- $labels := include "dashi.labels" (dict "root" $ "component" "portal") -}}
+{{- include "dashi.service" (dict "root" $ "name" $fullname "labels" $labels "selector" (include "dashi.selectorLabels" (dict "root" $ "component" "portal")) "service" .Values.service "https" .Values.tls.enabled) }}
+{{- with include "dashi.ingress" (dict "name" $fullname "labels" $labels "ingress" .Values.ingress) | trim }}
+---
+{{ . }}
+{{- end }}

@@ -1,0 +1,67 @@
+{{- $fullname := include "bento.fullname" . -}}
+{{- $ns := .Release.Namespace -}}
+Bento {{ .Values.image.tag | default .Chart.AppVersion }} is deployed as {{ $fullname }} in namespace {{ $ns }}
+{{- if .Values.ui.enabled }}, with Bento UI {{ .Values.ui.image.tag }} as {{ include "bento.ui.fullname" . }}{{ end }}.
+{{- range $component := list "registry" "ui" }}
+{{- if or (eq $component "registry") $.Values.ui.enabled }}
+{{- $values := ternary $.Values $.Values.ui (eq $component "registry") }}
+{{- $name := ternary $fullname (include "bento.ui.fullname" $) (eq $component "registry") }}
+{{- $type := $values.service.type | default "ClusterIP" }}
+
+{{ ternary "Registry" "UI" (eq $component "registry") }}:
+  http://{{ $name }}.{{ $ns }}.svc:{{ $values.service.port }}/   (inside the cluster)
+{{- if and (eq $component "registry") $.Values.tls.enabled }}
+  https://{{ $name }}.{{ $ns }}.svc:{{ $.Values.service.httpsPort }}/
+{{- end }}
+{{- if $values.ingress.enabled }}
+{{- range $values.ingress.hosts }}
+  {{ if $values.ingress.tls }}https{{ else }}http{{ end }}://{{ .host | default "<ingress address>" }}{{ (first (.paths | default (list (dict)))).path | default "/" }}
+{{- end }}
+{{- else if eq $type "LoadBalancer" }}
+  kubectl get service -n {{ $ns }} {{ $name }}   # EXTERNAL-IP
+{{- else if eq $type "NodePort" }}
+  kubectl get service -n {{ $ns }} {{ $name }}   # node ports
+{{- else }}
+  kubectl port-forward -n {{ $ns }} service/{{ $name }} 8080:{{ $values.service.port }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+Point the registry names at Bento in your DNS (docker.io, registry-1.docker.io,
+index.docker.io, auth.docker.io, ghcr.io, quay.io, gcr.io, registry.k8s.io,
+mcr.microsoft.com, public.ecr.aws, nvcr.io), serve a certificate for all of
+them, and trust its CA on every machine and node that pulls. Then upload
+image archives with:
+
+  curl --fail-with-body -X PUT -H "Authorization: Bearer $BENTO_API_KEY" \
+    --data-binary @alpine.tar https://<Bento's own name>/bento/v1/archives
+
+Check that it is up and has loaded its catalog:
+
+  helm test {{ .Release.Name }} -n {{ $ns }}
+
+{{- $warnings := list }}
+{{- if and (not .Values.apiKeys) (not .Values.existingSecret) }}
+{{- $warnings = append $warnings "No API key is set (apiKeys or existingSecret), so uploads and administration are disabled." }}
+{{- end }}
+{{- if not .Values.storage.endpoint }}
+{{- $warnings = append $warnings "storage.endpoint is empty, so Bento uses AWS S3, which an offline network cannot reach. Set it to your S3 compatible store." }}
+{{- end }}
+{{- if and (gt (int .Values.replicas) 1) (not .Values.storage.conditionalWrites) }}
+{{- $warnings = append $warnings (printf "%d replicas run with storage.conditionalWrites false. Without conditional writes concurrent uploads can lose changes; run one replica." (int .Values.replicas)) }}
+{{- end }}
+{{- if and (not .Values.existingSecret) (ne (empty .Values.storage.accessKey) (empty .Values.storage.secretKey)) }}
+{{- $warnings = append $warnings "Only one of storage.accessKey and storage.secretKey is set; set both, or neither to use the AWS default credential chain." }}
+{{- end }}
+{{- $registryNames := list "docker.io" "registry-1.docker.io" "index.docker.io" "auth.docker.io" "ghcr.io" "quay.io" "gcr.io" "registry.k8s.io" "mcr.microsoft.com" "public.ecr.aws" "nvcr.io" }}
+{{- if .Values.ui.enabled }}
+{{- range .Values.ui.ingress.hosts }}
+{{- if has (.host | default "") $registryNames }}
+{{- $warnings = append $warnings (printf "ui.ingress.hosts has %s, a name Bento answers as. Give the UI a name of its own." .host) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- range $warnings }}
+
+WARNING: {{ . }}
+{{- end }}

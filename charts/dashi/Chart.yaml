@@ -1,0 +1,26 @@
+apiVersion: v2
+name: dashi
+description: Dashi, a developer portal for package mirrors, internal services and tools. Shows which ecosystems and host names are served internally, their live health, machine setup for the internal CA and links, all from one YAML file and without internet access.
+type: application
+# Chart version, bump it on every change. Pushing a new version to main
+# publishes it.
+version: 0.1.0
+# Dashi image tag used when image.tag is not set: the latest release of
+# github.com/linus-berg/dashi.
+appVersion: "0.0.2"
+# policy/v1 PodDisruptionBudgets.
+kubeVersion: ">=1.21.0-0"
+home: https://github.com/linus-berg/dashi
+icon: https://raw.githubusercontent.com/linus-berg/dashi/main/assets/logo.svg
+sources:
+  - https://github.com/linus-berg/dashi
+  - https://github.com/linus-berg/helm-charts
+maintainers:
+  - name: linus-berg
+    url: https://github.com/linus-berg
+keywords:
+  - developer-portal
+  - dashboard
+  - mirror
+  - air-gapped
+  - offline

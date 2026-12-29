@@ -1,0 +1,7 @@
+# The least a working install needs, everything else from values.yaml.
+apiKeys:
+  - change-me
+storage:
+  endpoint: http://minio:9000
+  accessKey: minioadmin
+  secretKey: minioadmin

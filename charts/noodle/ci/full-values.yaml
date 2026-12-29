@@ -1,0 +1,169 @@
+# Uses every feature of the chart, so CI renders and validates every template
+# path. Not meant as an example, see values.example.yaml for that.
+global:
+  imageRegistry: bento.corp.example/ghcr.io/
+  imagePullSecrets:
+    - registry-a
+image:
+  tag: "0.0.2"
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  pullPolicy: Always
+imagePullSecrets:
+  - name: registry-b
+  - registry-a
+fullnameOverride: npm
+replicas: 2
+apiKeys:
+  - key-one
+  - key-two
+publicBaseUrl: https://registry.npmjs.org
+storage:
+  endpoint: https://minio.corp.example:9000
+  bucket: npm-mirror
+  prefix: noodle/
+  region: eu-north-1
+  accessKey: noodle
+  secretKey: "p@ss:word/"
+  forcePathStyle: false
+  conditionalWrites: true
+  createBucket: false
+  useChunkEncoding: false
+settings:
+  Noodle:
+    MaxTarballBytes: 4294967296
+    PackumentCacheMegabytes: 1024
+    LogRequests: false
+    Sync:
+      PollIntervalSeconds: 2.5
+  Logging:
+    LogLevel:
+      Default: Warning
+  Storage:
+    # Wins over storage.region.
+    Region: us-east-1
+ca:
+  certificates: |
+    -----BEGIN CERTIFICATE-----
+    MIIBszCCAVmgAwIBAgIUWgnRAXbAeuNbD1bAEo8Cx0iLtuowCgYIKoZIzj0EAwIw
+    -----END CERTIFICATE-----
+tls:
+  enabled: true
+  secretName: npm-tls
+service:
+  type: LoadBalancer
+  port: 8080
+  httpsPort: 443
+  nodePorts:
+    http: 30080
+    https: 30443
+  annotations:
+    metallb.universe.tf/loadBalancerIPs: 10.0.0.20
+  loadBalancerIP: 10.0.0.20
+  loadBalancerSourceRanges:
+    - 10.0.0.0/8
+  loadBalancerClass: metallb
+  externalTrafficPolicy: Local
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "0"
+  hosts:
+    - host: registry.npmjs.org
+    - host: npm.corp.example
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: npm-tls
+      hosts:
+        - registry.npmjs.org
+        - npm.corp.example
+serviceAccount:
+  create: true
+  annotations:
+    eks.amazonaws.com/role-arn: arn:aws:iam::000000000000:role/noodle
+automountServiceAccountToken: false
+podAnnotations:
+  prometheus.io/scrape: "false"
+podLabels:
+  team: platform
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1654
+  fsGroup: 1654
+securityContext:
+  readOnlyRootFilesystem: true
+tmp:
+  sizeLimit: 2Gi
+  medium: Memory
+resources:
+  requests:
+    cpu: 100m
+    memory: 512Mi
+  limits:
+    memory: 2Gi
+nodeSelector:
+  kubernetes.io/os: linux
+tolerations:
+  - key: dedicated
+    operator: Equal
+    value: mirrors
+    effect: NoSchedule
+affinity:
+  podAntiAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          topologyKey: kubernetes.io/hostname
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: noodle
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: topology.kubernetes.io/zone
+    whenUnsatisfiable: ScheduleAnyway
+    labelSelector:
+      matchLabels:
+        app.kubernetes.io/name: noodle
+priorityClassName: system-cluster-critical
+terminationGracePeriodSeconds: 60
+hostAliases:
+  - ip: 10.0.0.10
+    hostnames:
+      - minio.corp.example
+env:
+  - name: DOTNET_gcServer
+    value: 1
+  - name: Noodle__TarballCacheMegabytes
+    valueFrom:
+      configMapKeyRef:
+        name: noodle-tuning
+        key: tarball-cache
+  # Replaces the chart's SSL_CERT_DIR.
+  - name: SSL_CERT_DIR
+    value: /etc/ssl/certs:/etc/noodle/ca:/etc/extra-ca
+envFrom:
+  - configMapRef:
+      name: noodle-extra
+extraVolumes:
+  - name: extra-ca
+    configMap:
+      name: extra-ca
+extraVolumeMounts:
+  - name: extra-ca
+    mountPath: /etc/extra-ca
+    readOnly: true
+probes:
+  enabled: true
+  startup:
+    failureThreshold: 120
+  readiness:
+    initialDelaySeconds: 5
+livenessProbe:
+  tcpSocket:
+    port: http
+  periodSeconds: 20
+readinessProbe: {}
+podDisruptionBudget:
+  maxUnavailable: 1

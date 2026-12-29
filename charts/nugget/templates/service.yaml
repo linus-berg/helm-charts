@@ -1,0 +1,7 @@
+{{- $fullname := include "nugget.fullname" . -}}
+{{- $labels := include "nugget.labels" (dict "root" $ "component" "server") -}}
+{{- include "nugget.service" (dict "root" $ "name" $fullname "labels" $labels "selector" (include "nugget.selectorLabels" (dict "root" $ "component" "server")) "service" .Values.service "https" .Values.tls.enabled) }}
+{{- with include "nugget.ingress" (dict "name" $fullname "labels" $labels "ingress" .Values.ingress) | trim }}
+---
+{{ . }}
+{{- end }}

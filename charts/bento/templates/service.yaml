@@ -1,0 +1,8 @@
+{{- $fullname := include "bento.fullname" . -}}
+{{- $ctx := dict "root" $ "component" "registry" -}}
+{{- $labels := include "bento.labels" $ctx -}}
+{{- include "bento.service" (dict "root" $ "name" $fullname "labels" $labels "selector" (include "bento.selectorLabels" $ctx) "service" .Values.service "https" .Values.tls.enabled) }}
+{{- with include "bento.ingress" (dict "name" $fullname "key" "ingress" "labels" $labels "ingress" .Values.ingress) | trim }}
+---
+{{ . }}
+{{- end }}

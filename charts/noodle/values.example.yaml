@@ -1,0 +1,61 @@
+# A complete example: Noodle as registry.npmjs.org and registry.yarnpkg.com
+# in a network without internet access, behind ingress-nginx, storing in a
+# MinIO whose certificate comes from an internal CA. Replace the corp.example
+# names with yours; README.md describes every key.
+#
+#   helm install noodle noodle-0.1.0.tgz -n mirrors -f my-values.yaml
+
+# The image from Bento (or another internal registry) under its own name, see
+# docs/offline.md. Leave it empty when ghcr.io itself resolves to Bento.
+global:
+  imageRegistry: bento.corp.example/ghcr.io
+
+replicas: 2
+
+# The API key and the S3 credentials from a Secret, rather than the values:
+#   kubectl create secret generic noodle-credentials -n mirrors \
+#     --from-literal=Noodle__ApiKeys__0="$(openssl rand -hex 24)" \
+#     --from-literal=Storage__AccessKey=noodle \
+#     --from-literal=Storage__SecretKey=...
+existingSecret: noodle-credentials
+
+storage:
+  endpoint: https://minio.corp.example:9000
+  bucket: npm
+
+# The internal CA that signed MinIO's certificate.
+ca:
+  certificates: |
+    -----BEGIN CERTIFICATE-----
+    MIIBszCCAVmgAwIBAgIUWgnRAXbAeuNbD1bAEo8Cx0iLtuowCgYIKoZIzj0EAwIw
+    -----END CERTIFICATE-----
+
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    # Tarballs of up to 2 GiB (Noodle__MaxTarballBytes), advisory imports.
+    nginx.ingress.kubernetes.io/proxy-body-size: "0"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "600"
+  hosts:
+    - host: registry.npmjs.org
+    - host: registry.yarnpkg.com
+    # Noodle's own name, for uploads and for .npmrc files that name it.
+    - host: npm.corp.example
+  tls:
+    # A certificate for all three names from the internal CA.
+    - secretName: noodle-tls
+      hosts:
+        - registry.npmjs.org
+        - registry.yarnpkg.com
+        - npm.corp.example
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 512Mi
+  limits:
+    memory: 2Gi
+
+podDisruptionBudget:
+  maxUnavailable: 1

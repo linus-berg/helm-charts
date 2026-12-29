@@ -1,0 +1,33 @@
+{{- /*
+/etc/dashi: dashi.yaml from config, and files and binaryFiles next to it.
+Not created when existingConfigMap names a ConfigMap you manage.
+*/}}
+{{- if not .Values.existingConfigMap }}
+{{- range $name := concat (keys (.Values.files | default (dict))) (keys (.Values.binaryFiles | default (dict))) }}
+{{- if eq $name "dashi.yaml" }}
+{{- fail "dashi.yaml comes from config, not from files or binaryFiles" }}
+{{- end }}
+{{- if and (hasKey ($.Values.files | default (dict)) $name) (hasKey ($.Values.binaryFiles | default (dict)) $name) }}
+{{- fail (printf "%s is in both files and binaryFiles" $name) }}
+{{- end }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "dashi.fullname" . }}
+  labels:
+    {{- include "dashi.labels" (dict "root" $ "component" "portal") | nindent 4 }}
+data:
+  {{- /* Without a config, a portal with just a title. */}}
+  {{- $config := .Values.config | default "title: Developer services\n" }}
+  dashi.yaml: {{ ternary $config (toYaml $config) (kindIs "string" $config) | quote }}
+  {{- range $name, $content := .Values.files }}
+  {{ $name | quote }}: {{ $content | quote }}
+  {{- end }}
+{{- with .Values.binaryFiles }}
+binaryData:
+  {{- range $name, $content := . }}
+  {{ $name | quote }}: {{ $content | replace "\n" "" | quote }}
+  {{- end }}
+{{- end }}
+{{- end }}

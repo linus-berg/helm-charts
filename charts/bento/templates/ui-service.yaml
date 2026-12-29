@@ -1,0 +1,10 @@
+{{- if .Values.ui.enabled }}
+{{- $name := include "bento.ui.fullname" . -}}
+{{- $ctx := dict "root" $ "component" "ui" -}}
+{{- $labels := include "bento.labels" $ctx -}}
+{{- include "bento.service" (dict "root" $ "name" $name "labels" $labels "selector" (include "bento.selectorLabels" $ctx) "service" .Values.ui.service "https" false) }}
+{{- with include "bento.ingress" (dict "name" $name "key" "ui.ingress" "labels" $labels "ingress" .Values.ui.ingress) | trim }}
+---
+{{ . }}
+{{- end }}
+{{- end }}
