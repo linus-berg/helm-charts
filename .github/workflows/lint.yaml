@@ -49,3 +49,21 @@ jobs:
               echo "::endgroup::"
             done
           done
+
+      # The charts are installed in networks without internet access (see
+      # docs/offline.md), so nothing may need the network at install time:
+      # no dependencies to download, no remote references in a schema.
+      # Render every packaged chart in a network namespace without network.
+      - name: Render the packaged charts without network access
+        run: |
+          packages="$RUNNER_TEMP/packages"
+          mkdir -p "$packages"
+          helm="$(command -v helm)"
+          for chart in charts/*/; do
+            name=$(basename "$chart")
+            version=$(sed -n 's/^version: *//p' "$chart/Chart.yaml")
+            helm package "$chart" -d "$packages" > /dev/null
+            echo "$name-$version.tgz"
+            sudo unshare --net -- "$helm" template ci "$packages/$name-$version.tgz" \
+              -f "$chart/ci/minimal-values.yaml" > /dev/null
+          done
